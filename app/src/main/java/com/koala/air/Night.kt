@@ -123,6 +123,25 @@ object Night {
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
+    /** Journal des 12 derniers événements du mode nuit (pour comprendre un raté). */
+    fun log(ctx: Context, msg: String) {
+        val t = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.FRANCE).format(java.util.Date())
+        val old = prefs(ctx).getString("log", "") ?: ""
+        val lines = (listOf("$t  $msg") + old.split("\n").filter { it.isNotBlank() }).take(12)
+        prefs(ctx).edit().putString("log", lines.joinToString("\n")).apply()
+    }
+
+    fun journal(ctx: Context): List<String> =
+        (prefs(ctx).getString("log", "") ?: "").split("\n").filter { it.isNotBlank() }
+
+    /** La clim a été éteinte à la main : le mode nuit n'a plus lieu d'être. */
+    fun clearRun(ctx: Context, puid: String) {
+        if (run(ctx, puid) == null) return
+        saveRun(ctx, puid, null)
+        cancel(ctx, puid)
+        log(ctx, "Mode nuit terminé (clim éteinte)")
+    }
+
     fun hhmm(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
 
     /** À appeler hors du fil principal. */
@@ -134,6 +153,7 @@ object Night {
         val prev = run(ctx, d.puid) // si déjà en mode nuit, on garde les réglages d'origine
         saveRun(ctx, d.puid, NightRun(endAt, prev?.prevTemp ?: d.status["t_temp"], prev?.prevFan ?: d.status["t_fan_speed"], d.name))
         if (endAt > 0) schedule(ctx, d.puid, endAt) else cancel(ctx, d.puid)
+        log(ctx, "Mode nuit lancé (${d.name})")
     }
 
     /** Fin du mode nuit (bouton ou alarme). À appeler hors du fil principal. */
@@ -161,6 +181,9 @@ object Night {
             Intent(ctx, NightEndReceiver::class.java).putExtra("puid", puid).putExtra("attempt", attempt),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+
+    fun batteryFree(ctx: Context): Boolean =
+        ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
 
     fun canExact(ctx: Context): Boolean {
         val am = ctx.getSystemService(AlarmManager::class.java)
@@ -200,7 +223,9 @@ class NightEndReceiver : BroadcastReceiver() {
         thread {
             try {
                 val turnOff = Night.cfg(app, puid).endOff
-                val ok = runCatching { Night.stop(app, Session(app), puid, turnOff) }.isSuccess
+                val r = runCatching { Night.stop(app, Session(app), puid, turnOff) }
+                val ok = r.isSuccess
+                Night.log(app, if (ok) "Fin du mode nuit ✓" else "Fin du mode nuit ✗ ${r.exceptionOrNull()?.message}")
                 KoalairWidget.render(app)
                 // Pas de réseau au réveil ? Nouvel essai dans 2 min, 5 fois maximum.
                 if (!ok && attempt < 5) Night.schedule(app, puid, System.currentTimeMillis() + 120_000, attempt + 1)
@@ -220,19 +245,22 @@ class NightAutoReceiver : BroadcastReceiver() {
         thread {
             try {
                 val session = Session(app)
-                if (session.loggedIn && Night.run(app, puid) == null) {
-                    var ok = false
+                if (!session.loggedIn) {
+                    Night.log(app, "Lancement auto annulé : pas connecté")
+                } else {
+                    var err: Throwable? = null
                     for (attempt in 0 until 3) {
-                        ok = runCatching {
+                        err = runCatching {
                             Cache.fetch(app, session)
                             val d = Cache.devices(app).first { it.puid == puid }
                             val c = Night.cfg(app, puid)
                             Night.start(app, session, d, c)
                             Cache.patch(app, puid, Night.startProps(c))
-                        }.isSuccess
-                        if (ok) break
+                        }.exceptionOrNull()
+                        if (err == null) break
                         Thread.sleep(20_000)
                     }
+                    Night.log(app, if (err == null) "Lancement auto ✓" else "Lancement auto ✗ ${err.message ?: err}")
                     KoalairWidget.render(app)
                 }
             } finally {
@@ -245,6 +273,8 @@ class NightAutoReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Night.rescheduleAll(ctx.applicationContext)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            Night.rescheduleAll(ctx.applicationContext)
+        }
     }
 }

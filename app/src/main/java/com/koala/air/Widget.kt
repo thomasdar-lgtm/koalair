@@ -71,6 +71,7 @@ class KoalairWidget : AppWidgetProvider() {
                 if (d != null) runCatching {
                     if (action == ACTION_POWER) {
                         val props = mapOf("t_power" to if (d.status["t_power"] == "1") "0" else "1")
+                        if (props["t_power"] == "0") Night.clearRun(app, puid)
                         Cache.patch(app, puid, props); render(app)
                         session.call { ConnectLife.setProperties(it, puid, props) }
                     } else {

@@ -97,6 +97,7 @@ class Clims(private val ctx: android.content.Context, private val session: Sessi
 
     /** Envoie des réglages ; l'écran change aussitôt, puis on relit l'état réel. */
     fun send(puid: String, props: Map<String, String>) {
+        if (props["t_power"] == "0") { Night.clearRun(ctx, puid); nightVersion++ }
         val now = System.currentTimeMillis()
         val p = pending.getOrPut(puid) { mutableMapOf() }
         props.forEach { (k, v) -> p[k] = v to now }

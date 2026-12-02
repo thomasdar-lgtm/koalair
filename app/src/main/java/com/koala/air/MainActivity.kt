@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         val session = Session(this)
+        Night.rescheduleAll(applicationContext) // au cas où Android aurait oublié les alarmes
         setContent { KoalairTheme { App(session) } }
     }
 }

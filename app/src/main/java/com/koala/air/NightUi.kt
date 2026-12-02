@@ -146,17 +146,31 @@ fun NightSection(d: Device, clims: Clims) {
                     Seg("Réglages d'avant", !cfg.endOff, modifier = Modifier.weight(1f)) { upd(cfg.copy(endOff = false)) }
                     Seg("Éteindre", cfg.endOff, modifier = Modifier.weight(1f)) { upd(cfg.copy(endOff = true)) }
                 }
-                if (!Night.canExact(ctx) && Build.VERSION.SDK_INT >= 31) {
-                    Text(
-                        "Pour une fin pile à l'heure, autorise les alarmes pour Koalair (sinon Android peut la décaler de quelques minutes). Toucher ici.",
-                        color = Yellow, fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 10.dp).clickable {
-                            runCatching {
-                                ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
-                            }
-                        },
-                    )
-                }
+            }
+            if (cfg.autoEnabled || cfg.endEnabled) {
+                if (!Night.batteryFree(ctx)) Text(
+                    "⚠ Android peut bloquer les lancements automatiques de Koalair pour économiser la batterie. Toucher ici pour l'autoriser.",
+                    color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 10.dp).clickable {
+                        runCatching {
+                            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                        }
+                    },
+                )
+                if (!Night.canExact(ctx) && Build.VERSION.SDK_INT >= 31) Text(
+                    "⚠ Autorise les alarmes et rappels pour Koalair, sinon Android peut décaler les heures. Toucher ici.",
+                    color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 8.dp).clickable {
+                        runCatching {
+                            ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
+                        }
+                    },
+                )
+            }
+            val journal = Night.journal(ctx).also { clims.nightVersion }
+            if (journal.isNotEmpty()) {
+                Text("Historique", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+                journal.take(6).forEach { Text(it, color = Soft, fontSize = 11.sp) }
             }
             if (cfg.endEnabled) Text(
                 "Le téléphone envoie la commande de fin : il doit rester allumé avec internet.",
